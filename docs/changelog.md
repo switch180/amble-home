@@ -4,6 +4,12 @@ Build history, newest first. Entries older than about 30 days move to `docs/chan
 
 ---
 
+## Unreleased
+
+- **The Home Assistant connection is encrypted on release builds.** Home Assistant sets a key for each box the first time it connects (on the first reconnect after updating, for boxes already added); the box then refuses unencrypted connections. Nothing to do as a user. The bench build is unchanged. `tools/api-light.py` takes the key from `AMBLE_ENCRYPTION_KEY`. A box nobody has added to Home Assistant within 30 minutes of starting stops accepting connections, and closes its setup Wi-Fi, until it is power-cycled. Network OTA is unchanged (decision 2026-11-29).
+
+---
+
 ## 1.1.5 (2026-11-23)
 
 - **The restart bug is fixed at its source** (#15, #10). amble-home now builds on ESPHome 2026.11.0, where a box that is shutting down sends its waiting light states before it tells Home Assistant it is disconnecting (ESPHome's fix esphome/esphome#22625, from our report esphome/esphome#22610). 1.1.3 had narrowed the gap by sending states without ESPHome's 100 ms wait; that setting stays. Dev board, a restart provoked shortly after a light and a number are made to publish, raw capture of the API stream: on a bench-only build with ESPHome's default batching (to test the fix by itself, restarts 0 to 240 ms after the trigger) 0 of 23 restarts sent a state after the disconnect request, against 3 of 4 on 2026.10.0; on the bench build of this release, with zero batching (120 to 240 ms), 0 of 20. Home Assistant's recorder over the whole session: 47 restarts, the light and its green/magenta number back within 13 s every time. The mesh check on the spare fixture after the move: on/off, brightness 1 to 100 %, CCT, color, green/magenta and a burst of six, 21 steps, each read back, 0 wrong.
