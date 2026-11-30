@@ -12,10 +12,11 @@ Address a light as #<n> (its position in `list`) or by its exact name.
   api-light.py <host> <light-name> watch <seconds>
 
 Release boxes encrypt the API with a key Home Assistant sets on first connect
-(amble-home.encryption.yaml). For one of those, put the API encryption key in AMBLE_ENCRYPTION_KEY (copy it
-from the box's entry in the ESPHome Device Builder, or from Home Assistant's ESPHome
-integration). The bench build has no key; leave AMBLE_ENCRYPTION_KEY unset for it. The key
-is read from the environment only, never from the command line, and never printed.
+(amble-home.encryption.yaml). For one of those, put the API encryption key in
+AMBLE_ENCRYPTION_KEY. Home Assistant keeps it as `noise_psk` in the box's ESPHome entry
+in .storage/core.config_entries (and shows it in the ESPHome Device Builder, if the box
+is managed there). The bench build has no key; leave AMBLE_ENCRYPTION_KEY unset for it.
+The key is read from the environment only, never from the command line, and never printed.
 """
 import asyncio, os, sys
 from aioesphomeapi import APIClient, LightInfo, LightState, ColorMode
