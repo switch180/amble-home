@@ -1,0 +1,12 @@
+# Release builds only: the box installs an update only if it is signed by one of these keys and is not older than what it runs.
+# CI signs the OTA images after the build with the private half of signing/primary.pub.pem; the backup key stays offline.
+
+esp32:
+  framework:
+    advanced:
+      signed_ota_verification:
+        signing_scheme: rsa3072
+        verification_keys:
+          - signing/primary.pub.pem
+          - signing/backup.pub.pem
+      enable_ota_downgrade_protection: true

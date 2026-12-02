@@ -24,6 +24,10 @@ __pycache__/
 *.pyc
 .venv/
 
+# Signing keys: only the public halves in signing/ are committed
+*.pem
+!signing/*.pub.pem
+
 # Local env
 .env
 .dev.vars

@@ -16,6 +16,7 @@ packages:
   common: !include amble-home.common.yaml
   update: !include amble-home.update.yaml
   encryption: !include amble-home.encryption.yaml
+  signing: !include amble-home.signing.yaml
 
 esphome:
   build_path: build/amble-home-s3

@@ -10,7 +10,7 @@ name: Firmware
 on:
   push:
     branches: [main]
-    paths: ['components/**', 'web/**', 'tests/**', 'amble-home*.yaml', 'secrets.yaml.example', '.github/workflows/firmware.yml']
+    paths: ['components/**', 'web/**', 'tests/**', 'amble-home*.yaml', 'signing/**', 'secrets.yaml.example', '.github/workflows/firmware.yml']
     tags: ['v*']
   workflow_dispatch:
 
@@ -59,16 +59,39 @@ jobs:
           sed -e 's/release: true/release: false/' -e 's/amble_allow_group: "false"/amble_allow_group: "true"/' amble-home.yaml > amble-home.bad.yaml
           if esphome config amble-home.bad.yaml > /dev/null 2>&1; then echo "allow_group without release must be refused"; exit 1; fi
           rm amble-home.bad.yaml
-      - name: Set the version (the tag's, or 0.0.0+sha for a branch build)
+      # Downgrade protection compares dotted-numeric versions only, so a branch build is 0.0.0 and tags carry no suffix.
+      # Fork tags are the upstream version with a two-digit fork build appended to the patch: upstream 1.1.5 gives v1.1.501, v1.1.502.
+      - name: Set the version (the tag's, or 0.0.0 for a branch build)
         run: |
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then VERSION="${GITHUB_REF_NAME#v}"; else VERSION="0.0.0+${GITHUB_SHA::7}"; fi
-          if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]; then echo "tag must be vMAJOR.MINOR.PATCH, got ${VERSION}"; exit 1; fi
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+            if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(0[1-9]|[1-9][0-9])$ ]]; then echo "tag must be vMAJOR.MINOR.PATCH followed by a fork build 01-99 (v1.1.501), got ${GITHUB_REF_NAME}"; exit 1; fi
+          else
+            VERSION="0.0.0"
+          fi
           echo "AMBLE_VERSION=${VERSION}" >> "${GITHUB_ENV}"
           echo "version ${VERSION}"
       - name: Compile the ESP32-S3 release firmware
         run: esphome -s amble_version "${AMBLE_VERSION}" compile amble-home.yaml
       - name: Compile the ESP32-C6 release firmware
         run: esphome -s amble_version "${AMBLE_VERSION}" compile amble-home-c6.yaml
+
+      # The box installs only images signed by a key in signing/; the private key exists only in this step.
+      - name: Sign the OTA images
+        env:
+          FIRMWARE_SIGNING_KEY: ${{ secrets.FIRMWARE_SIGNING_KEY }}
+        run: |
+          if [ -z "${FIRMWARE_SIGNING_KEY}" ]; then echo "FIRMWARE_SIGNING_KEY is not set: refusing to build unsigned images"; exit 1; fi
+          key="${RUNNER_TEMP}/signing.pem"
+          (umask 077; printf '%s\n' "${FIRMWARE_SIGNING_KEY}" > "${key}")
+          for chip in s3 c6; do
+            img=".esphome/build/amble-home-${chip}/build/firmware.ota.bin"
+            espsecure sign-data --version 2 --keyfile "${key}" --output "${img}.signed" "${img}"
+            mv "${img}.signed" "${img}"
+            espsecure verify-signature --version 2 --keyfile signing/primary.pub.pem "${img}" \
+              || espsecure verify-signature --version 2 --keyfile signing/backup.pub.pem "${img}"
+          done
+          rm -f "${key}"
 
       - name: Collect images and render the manifest
         run: |
