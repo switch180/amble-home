@@ -5,11 +5,12 @@ import assert from "node:assert/strict";
 import { readFileSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { problems, CHIP_FAMILIES, MIN_IMAGE_BYTES } from "./check.mjs";
 
-const here = new URL(".", import.meta.url).pathname;
+const here = fileURLToPath(new URL(".", import.meta.url));
 const md5 = (buf) => createHash("md5").update(buf).digest("hex");
 // The images the tests write are all zeros, so one checksum fits every build.
 const ZERO_MD5 = md5(Buffer.alloc(MIN_IMAGE_BYTES));

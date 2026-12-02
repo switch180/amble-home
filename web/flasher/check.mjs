@@ -9,6 +9,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 export const CHIP_FAMILIES = ["ESP32-S3", "ESP32-C6"];
 export const MIN_IMAGE_BYTES = 1_000_000;
@@ -57,7 +58,7 @@ export function problems(m, dir = null) {
   return errors;
 }
 
-if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [path, ...rest] = process.argv.slice(2);
   if (!path) { console.error("usage: check.mjs <manifest.json> [--firmware-dir <dir>]"); process.exit(2); }
   const dirIdx = rest.indexOf("--firmware-dir");
