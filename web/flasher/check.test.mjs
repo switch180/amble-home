@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { problems, CHIP_FAMILIES, MIN_IMAGE_BYTES } from "./check.mjs";
+import { problems, CHIP_FAMILIES, MIN_IMAGE_BYTES, hasSignatureBlock } from "./check.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const md5 = (buf) => createHash("md5").update(buf).digest("hex");
@@ -19,12 +19,12 @@ const render = (version = "0.0.0+abc1234", sum = ZERO_MD5) =>
     .replaceAll("__VERSION__", version).replaceAll("__MD5_S3__", sum).replaceAll("__MD5_C6__", sum));
 
 // A directory holding every image the rendered template names (factory and OTA), each big enough.
-function imagesDir(m, { drop = null, bytes = MIN_IMAGE_BYTES } = {}) {
+function imagesDir(m, { drop = null, bytes = MIN_IMAGE_BYTES, ota = Buffer.alloc(MIN_IMAGE_BYTES) } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "amble-manifest-"));
   for (const b of m.builds) {
     if (b.chipFamily === drop) continue;
     writeFileSync(join(dir, b.parts[0].path), Buffer.alloc(bytes));
-    if (b.ota?.path) writeFileSync(join(dir, b.ota.path), Buffer.alloc(MIN_IMAGE_BYTES));
+    if (b.ota?.path) writeFileSync(join(dir, b.ota.path), ota);
   }
   return dir;
 }
@@ -112,4 +112,32 @@ test("the command line exits 0 on a good manifest and 1 on a bad one", () => {
   const bad = spawnSync(process.execPath, [join(here, "check.mjs"), join(dir, "manifest.json"), "--firmware-dir", imagesDir(m, { drop: "ESP32-S3" })], { encoding: "utf-8" });
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /ESP32-S3: firmware .* not found/);
+});
+
+// The shape espsecure sign-data --version 2 leaves: the image padded to 4 KB, then a 4 KB sector opening E7 02.
+function signedImage() {
+  const body = Math.ceil(MIN_IMAGE_BYTES / 4096) * 4096;
+  const buf = Buffer.alloc(body + 4096);
+  buf[body] = 0xe7; buf[body + 1] = 0x02;
+  return buf;
+}
+
+test("with requireSigned, OTA images without a signature block are refused and signed ones pass", () => {
+  assert.ok(hasSignatureBlock(signedImage()));
+  assert.ok(!hasSignatureBlock(Buffer.alloc(MIN_IMAGE_BYTES)));
+  const unsigned = render();
+  assert.deepEqual(problems(unsigned, imagesDir(unsigned)), [], "unsigned images still pass without the option");
+  assert.equal(problems(unsigned, imagesDir(unsigned), { requireSigned: true }).filter((e) => e.includes("no signature block")).length, 2);
+  const sig = signedImage();
+  const signed = render("1.0.0", md5(sig));
+  assert.deepEqual(problems(signed, imagesDir(signed, { ota: sig }), { requireSigned: true }), []);
+});
+
+test("the command line with --require-signed exits 1 on unsigned images", () => {
+  const m = render();
+  const dir = imagesDir(m);
+  writeFileSync(join(dir, "manifest.json"), JSON.stringify(m));
+  const bad = spawnSync(process.execPath, [join(here, "check.mjs"), join(dir, "manifest.json"), "--firmware-dir", dir, "--require-signed"], { encoding: "utf-8" });
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /ESP32-S3: .* carries no signature block/);
 });

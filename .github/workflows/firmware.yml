@@ -59,6 +59,15 @@ jobs:
           sed -e 's/release: true/release: false/' -e 's/amble_allow_group: "false"/amble_allow_group: "true"/' amble-home.yaml > amble-home.bad.yaml
           if esphome config amble-home.bad.yaml > /dev/null 2>&1; then echo "allow_group without release must be refused"; exit 1; fi
           rm amble-home.bad.yaml
+      - name: Release configs sign OTA, refuse downgrades and encrypt the API; the guard refuses a config that does not
+        run: |
+          bash tools/release-guard.sh amble-home.yaml
+          bash tools/release-guard.sh amble-home-c6.yaml
+          sed '/amble-home.signing.yaml/d' amble-home.yaml > amble-home.nosign.yaml
+          if bash tools/release-guard.sh amble-home.nosign.yaml; then echo "a release config without signing must be refused"; exit 1; fi
+          sed '/amble-home.encryption.yaml/d' amble-home.yaml > amble-home.noenc.yaml
+          if bash tools/release-guard.sh amble-home.noenc.yaml; then echo "a release config without API encryption must be refused"; exit 1; fi
+          rm amble-home.nosign.yaml amble-home.noenc.yaml
       # Downgrade protection compares dotted-numeric versions only, so a branch build is 0.0.0 and tags carry no suffix.
       # Fork tags are the upstream version with a two-digit fork build appended to the patch: upstream 1.1.5 gives v1.1.501, v1.1.502.
       - name: Set the version (the tag's, or 0.0.0 for a branch build)
@@ -104,7 +113,7 @@ jobs:
           MD5_C6=$(md5sum dist/amble-home-esp32c6.ota.bin | cut -c1-32)
           sed -e "s/__VERSION__/${AMBLE_VERSION}/g" -e "s/__MD5_S3__/${MD5_S3}/" -e "s/__MD5_C6__/${MD5_C6}/" web/flasher/manifest.template.json > dist/manifest.json
           cp web/flasher/index.html dist/index.html
-          node web/flasher/check.mjs dist/manifest.json --firmware-dir dist
+          node web/flasher/check.mjs dist/manifest.json --firmware-dir dist --require-signed
           ls -la dist
 
       - uses: actions/upload-artifact@v4

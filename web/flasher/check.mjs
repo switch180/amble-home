@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Validates a rendered flasher manifest: node web/flasher/check.mjs <manifest.json> [--firmware-dir <dir>]
+// Validates a rendered flasher manifest: node web/flasher/check.mjs <manifest.json> [--firmware-dir <dir>] [--require-signed]
 // Exits non-zero on any mismatch, so CI never publishes a manifest that points nowhere.
 // The manifest carries one build per chip family the flasher offers: ESP32-S3
 // and ESP32-C6, each a single factory image at offset 0 next to the manifest. ESP Web
@@ -14,9 +14,12 @@ import { pathToFileURL } from "node:url";
 export const CHIP_FAMILIES = ["ESP32-S3", "ESP32-C6"];
 export const MIN_IMAGE_BYTES = 1_000_000;
 
+// espsecure sign-data --version 2 pads the image to 4 KB and appends a 4 KB sector whose first block starts E7 02.
+export const hasSignatureBlock = (buf) => buf.length >= 8192 && buf.length % 4096 === 0 && buf[buf.length - 4096] === 0xe7 && buf[buf.length - 4095] === 0x02;
+
 // Returns the list of problems with a parsed manifest (empty when it is good).
-// `dir`, when given, is where the images must exist.
-export function problems(m, dir = null) {
+// `dir`, when given, is where the images must exist; `requireSigned` also wants a signature block on each OTA image.
+export function problems(m, dir = null, { requireSigned = false } = {}) {
   const errors = [];
   if (m.name !== "amble-home") errors.push("name must be amble-home");
   if (typeof m.version !== "string" || !m.version || m.version.includes("__")) errors.push("version not rendered");
@@ -48,8 +51,10 @@ export function problems(m, dir = null) {
     else if (!/^[0-9a-f]{32}$/.test(o.md5)) errors.push(`${fam}: md5 must be 32 lowercase hex digits`);
     else if (dir && otaPathOk) {
       try {
-        const sum = createHash("md5").update(readFileSync(join(dir, o.path))).digest("hex");
+        const img = readFileSync(join(dir, o.path));
+        const sum = createHash("md5").update(img).digest("hex");
         if (sum !== o.md5) errors.push(`${fam}: md5 does not match ${o.path}`);
+        if (requireSigned && !hasSignatureBlock(img)) errors.push(`${fam}: ${o.path} carries no signature block`);
       } catch { errors.push(`${fam}: firmware ${o.path} not found in ${dir}`); }
     }
     for (const k of ["summary", "release_url"]) if (typeof o[k] === "string" && o[k].includes("__")) errors.push(`${fam}: ota ${k} not rendered`);
@@ -60,12 +65,13 @@ export function problems(m, dir = null) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [path, ...rest] = process.argv.slice(2);
-  if (!path) { console.error("usage: check.mjs <manifest.json> [--firmware-dir <dir>]"); process.exit(2); }
+  if (!path) { console.error("usage: check.mjs <manifest.json> [--firmware-dir <dir>] [--require-signed]"); process.exit(2); }
   const dirIdx = rest.indexOf("--firmware-dir");
   const dir = dirIdx >= 0 ? rest[dirIdx + 1] : null;
   let m;
   try { m = JSON.parse(readFileSync(path, "utf-8")); } catch { console.error("manifest is not valid JSON"); process.exit(1); }
-  const errors = problems(m, dir);
+  if (rest.includes("--require-signed") && !dir) { console.error("--require-signed needs --firmware-dir"); process.exit(2); }
+  const errors = problems(m, dir, { requireSigned: rest.includes("--require-signed") });
   if (errors.length) { for (const e of errors) console.error("manifest: " + e); process.exit(1); }
   console.log(`manifest ok: ${m.name} ${m.version} (${m.builds.map((b) => b.chipFamily).join(", ")})`);
 }
