@@ -4,6 +4,10 @@ Build history, newest first. Entries older than about 30 days move to `docs/chan
 
 ---
 
+## 1.1.502 (2026-12-03)
+
+- **The bench check reads the box's answer.** `tools/ota-signing-check.py` now counts an upload as refused when the box refuses it, and sends its unsigned image with a blank signature sector. Evidence, the S3 box on 1.1.501: unsigned and wrong-key images refused with a signature failure, the release image accepted.
+
 ## 1.1.501 (2026-12-03)
 
 - **The connection to Home Assistant is encrypted.** Until now any computer on the network could open a box's API and switch its lights or restart it. Release builds now turn on ESPHome's API encryption, which ESPHome's [security guide](https://esphome.io/guides/security_best_practices/) says should always be enabled, with no key in the firmware: the first time Home Assistant connects, it generates a key for that box, hands it over on an encrypted channel, and keeps a copy; from then on the box refuses every connection without that key. A box already in Home Assistant gets its key the same way on its first reconnect after updating. Nothing to enter, and every box still runs the same image. After an erase and reflash, Home Assistant lists the box under Needs attention; Reconfigure, then Submit, gives it its key back, with the same device and entity IDs. The bench build stays unencrypted; `tools/api-light.py` takes a release box's key from `AMBLE_ENCRYPTION_KEY`. Evidence, an ESP32-S3 with four fixtures on Home Assistant 2026.11.3: before, a plaintext connection from another computer was accepted; after the update, Home Assistant set the key without a prompt, and plaintext and zero-key connections were refused; lights set from Home Assistant read back, a restart kept the key, and the mesh showed 0 timeouts and 0 send failures. The same board erased and flashed from the flasher page came back the same way after one Reconfigure. Decision 2026-11-29.

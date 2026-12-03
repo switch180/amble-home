@@ -10,6 +10,7 @@
 # itself (expect it accepted; the box reboots into it). Needs ESPHome installed (it brings esptool).
 # --prepare-only writes the derived images to <dir> and checks them with espsecure, without a box.
 import argparse
+import logging
 import subprocess
 import sys
 import tempfile
@@ -32,27 +33,45 @@ def derive(image: Path, out: Path) -> tuple[Path, Path]:
     data = image.read_bytes()
     if not signed(data):
         sys.exit(f"{image} carries no signature block; pass a signed release OTA image")
+    (out / "body.bin").write_bytes(data[:-SECTOR])
+    # A blank signature sector, not a missing one: the box erases only the image's length, so a sector-less
+    # upload would find the previous identical image's signature still in place and pass.
     unsigned = out / "unsigned.ota.bin"
-    unsigned.write_bytes(data[:-SECTOR])
+    unsigned.write_bytes(data[:-SECTOR] + b"\xff" * SECTOR)
     key = out / "throwaway.pem"
     for step in (
         ("generate-signing-key", "--version", "2", "--scheme", "rsa3072", str(key)),
-        ("sign-data", "--version", "2", "--keyfile", str(key), "--output", str(out / "wrong-key.ota.bin"), str(unsigned)),
+        ("sign-data", "--version", "2", "--keyfile", str(key), "--output", str(out / "wrong-key.ota.bin"), str(out / "body.bin")),
     ):
         r = espsecure(*step)
         if r.returncode:
             sys.exit(f"espsecure {step[0]} failed: {r.stderr.strip()}")
     key.unlink()
+    (out / "body.bin").unlink()
     return unsigned, out / "wrong-key.ota.bin"
 
 
+class _Errors(logging.Handler):
+    def __init__(self):
+        super().__init__(logging.ERROR)
+        self.messages: list[str] = []
+
+    def emit(self, record):
+        self.messages.append(record.getMessage())
+
+
 def upload(host: str, image: Path) -> str | None:
-    """None when the box accepted the image, else the uploader's error message."""
+    """None when the box accepted the image, else the box's refusal as the uploader logged it."""
+    # run_ota_impl_ logs a refusal and returns (1, None); it raises only when the host cannot be resolved.
+    errors = _Errors()
+    logging.getLogger("esphome.espota2").addHandler(errors)
     try:
-        espota2.run_ota_impl_(host, 3232, None, image)
-        return None
+        code, _ = espota2.run_ota_impl_(host, 3232, None, image)
     except espota2.OTAError as err:
         return str(err)
+    finally:
+        logging.getLogger("esphome.espota2").removeHandler(errors)
+    return None if code == 0 else (errors.messages[0] if errors.messages else f"refused (code {code})")
 
 
 def main() -> int:
@@ -84,7 +103,7 @@ def main() -> int:
         failed = 0
         for name, path, want in cases:
             got = upload(a.host, path)
-            good = got is None if want is None else got == want
+            good = got is None if want is None else (got is not None and want in got)
             failed += not good
             expect = "accepted" if want is None else "refused"
             print(f"{'ok  ' if good else 'FAIL'} {name}: expected {expect}, got {'accepted' if got is None else got}")
