@@ -11,7 +11,7 @@
         "path": "amble-home-esp32s3.ota.bin",
         "md5": "__MD5_S3__",
         "summary": "amble-home __VERSION__",
-        "release_url": "https://github.com/clwill/amble-home/releases/tag/v__VERSION__"
+        "release_url": "https://github.com/switch180/amble-home/releases/tag/v__VERSION__"
       }
     },
     {
@@ -21,7 +21,7 @@
         "path": "amble-home-esp32c6.ota.bin",
         "md5": "__MD5_C6__",
         "summary": "amble-home __VERSION__",
-        "release_url": "https://github.com/clwill/amble-home/releases/tag/v__VERSION__"
+        "release_url": "https://github.com/switch180/amble-home/releases/tag/v__VERSION__"
       }
     }
   ]

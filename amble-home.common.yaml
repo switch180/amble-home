@@ -18,7 +18,7 @@ substitutions:
 
 esphome:
   project:
-    name: clwill.amble-home
+    name: switch180.amble-home
     version: ${amble_version}
   # Every box is amble-home-xxxxxx (its MAC's last six hex digits), on the network
   # and in Home Assistant, so two boxes never share a name. The bare

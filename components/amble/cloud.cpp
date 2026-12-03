@@ -567,7 +567,7 @@ CloudOutcome cloud_login_call(const CloudJob &job) {
     cfg.keep_alive_enable = false;
     cfg.event_handler = &on_http_event;
     cfg.user_data = &rep;
-    cfg.user_agent = "amble-home (ESP32; +https://github.com/clwill/amble-home)";
+    cfg.user_agent = "amble-home (ESP32; +https://github.com/switch180/amble-home)";
     esp_http_client_handle_t h = esp_http_client_init(&cfg);
     if (h != nullptr) {
       esp_http_client_set_header(h, "Content-Type", "application/json");
