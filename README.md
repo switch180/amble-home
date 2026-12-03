@@ -9,7 +9,7 @@
 - **A standard ESPHome device.** The amble-home box is discovered on its own, updated over the air, with diagnostics on its device page. Nothing runs on a computer afterwards.
 - **And once a light is in Home Assistant** you can run it from Alexa, Google Home, or Siri like any other light. The [Home Assistant](https://github.com/clwill/amble-home/wiki/Home-Assistant) page says where to switch that on.
 
-**Status:** amble-home has run the author's studio, nine lights through Home Assistant, since 2026-10-29. The current release is on the [Releases](https://github.com/clwill/amble-home/releases) page and on the flasher page's button.
+**Status:** amble-home has run the author's studio, nine lights through Home Assistant, since 2026-10-29. The current release is on the [Releases](https://github.com/switch180/amble-home/releases) page and on the flasher page's button.
 
 ## Why this exists
 
@@ -24,7 +24,7 @@ The amaran app is great at what it does but controlling the lights outside of it
 
 ## Ten minutes, start to finish
 
-1. Open the [flasher page](https://clwill.github.io/amble-home/), plug the board in, put it in install mode, press **Connect**, then **Install**.
+1. Open the [flasher page](https://switch180.github.io/amble-home/), plug the board in, put it in install mode, press **Connect**, then **Install**.
 2. Tap the board's reset, press **Connect** again, choose **Connect to Wi-Fi**, then **Visit Device**.
 3. On the box's page press **Edit**, sign in to your amaran account (or pick your `amaran.db`), check the fixtures this box should control, press **Save**.
 4. Home Assistant offers the new device under **Settings → Devices & services**. Press **Configure**. Your lights are there.

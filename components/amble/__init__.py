@@ -15,7 +15,7 @@ from esphome.core import CORE
 
 DEPENDENCIES = ["esp32", "esp32_ble", "web_server_base"]
 AUTO_LOAD = ["light", "number", "button", "sensor", "binary_sensor", "json"]
-CODEOWNERS = ["@clwill"]
+CODEOWNERS = ["@switch180"]
 
 amble_ns = cg.esphome_ns.namespace("amble")
 AmbleComponent = amble_ns.class_("AmbleComponent", cg.Component)
