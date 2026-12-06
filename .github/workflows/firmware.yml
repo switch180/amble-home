@@ -12,6 +12,10 @@ on:
     branches: [main]
     paths: ['components/**', 'web/**', 'tests/**', 'amble-home*.yaml', 'signing/**', 'secrets.yaml.example', '.github/workflows/firmware.yml']
     tags: ['v*']
+  # Pull requests build and test the merge without signing: the signing key never reaches code that has not been merged.
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: ['components/**', 'web/**', 'tests/**', 'amble-home*.yaml', 'signing/**', 'secrets.yaml.example', '.github/workflows/firmware.yml']
   workflow_dispatch:
 
 permissions:
@@ -22,6 +26,8 @@ env:
 
 jobs:
   build:
+    # A draft builds once it is marked ready.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -87,6 +93,7 @@ jobs:
 
       # The box installs only images signed by a key in signing/; the private key exists only in this step.
       - name: Sign the OTA images
+        if: github.event_name != 'pull_request'
         env:
           FIRMWARE_SIGNING_KEY: ${{ secrets.FIRMWARE_SIGNING_KEY }}
         run: |
@@ -113,7 +120,12 @@ jobs:
           MD5_C6=$(md5sum dist/amble-home-esp32c6.ota.bin | cut -c1-32)
           sed -e "s/__VERSION__/${AMBLE_VERSION}/g" -e "s/__MD5_S3__/${MD5_S3}/" -e "s/__MD5_C6__/${MD5_C6}/" web/flasher/manifest.template.json > dist/manifest.json
           cp web/flasher/index.html dist/index.html
-          node web/flasher/check.mjs dist/manifest.json --firmware-dir dist --require-signed
+          # A pull request build is unsigned by design; every other build must carry signatures.
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+            node web/flasher/check.mjs dist/manifest.json --firmware-dir dist
+          else
+            node web/flasher/check.mjs dist/manifest.json --firmware-dir dist --require-signed
+          fi
           ls -la dist
 
       - uses: actions/upload-artifact@v4

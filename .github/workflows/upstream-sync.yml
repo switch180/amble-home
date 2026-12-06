@@ -1,8 +1,9 @@
 name: Upstream sync
 
-# Once a week, opens a pull request from clwill/amble-home main into the fork when upstream has commits the fork lacks,
-# so upstream changes arrive as a diff to review. The head is upstream's own branch, so the pull request follows upstream
-# as it moves and nothing is pushed here (GITHUB_TOKEN may not push commits that change workflow files). It never merges.
+# Once a week, opens a draft pull request from clwill/amble-home main into the fork when upstream has commits the fork lacks.
+# The head is upstream's own branch, so the pull request follows upstream as it moves and nothing is pushed here
+# (GITHUB_TOKEN may not push commits that change workflow files). Marking it ready fills in the description and asks
+# Copilot to review (upstream-sync-ready.yml). It never merges.
 
 on:
   schedule:
@@ -28,7 +29,6 @@ jobs:
     timeout-minutes: 10
     env:
       UPSTREAM: https://github.com/clwill/amble-home.git
-      HEAD_REF: clwill:main
       BASE: ${{ inputs.base || 'main' }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -39,7 +39,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Open the sync pull request if upstream is ahead
+      - name: Open a draft sync pull request if upstream is ahead
         run: |
           set -euo pipefail
           git fetch --no-tags "${UPSTREAM}" main
@@ -52,30 +52,16 @@ jobs:
           open=$(gh pr list --base "${BASE}" --state open --json number,headRepositoryOwner,headRefName \
             --jq '[.[] | select(.headRepositoryOwner.login == "clwill" and .headRefName == "main")][0].number // empty')
           if [ -n "${open}" ]; then
-            echo "Pull request #${open} already tracks upstream main; it shows ${up:0:7} on its own."
+            echo "Pull request #${open} already tracks upstream main; its Commits and Files tabs show ${up:0:7} on their own."
             exit 0
           fi
 
-          # Upstream tags kept in their own namespace so they never collide with the fork's v1.1.5NN tags.
-          git fetch --no-tags "${UPSTREAM}" '+refs/tags/*:refs/upstream-tags/*'
-          tags=$(git for-each-ref --format='%(refname:lstrip=2)' --merged "${up}" --no-merged HEAD refs/upstream-tags | paste -sd, - | sed 's/,/, /g')
+          count=$(git rev-list --count --no-merges HEAD.."${up}")
           body="${RUNNER_TEMP}/body.md"
           {
-            echo "Upstream clwill/amble-home main has commits that \`${BASE}\` does not. This pull request's head is upstream main itself, so the Commits and Files tabs follow upstream until it is merged."
+            echo "Upstream clwill/amble-home main has ${count} commits that \`${BASE}\` does not. The head is upstream main itself, so the Commits and Files tabs always show what would be merged."
             echo
-            [ -z "${tags}" ] || { echo "Upstream releases in this range when it was opened: ${tags}"; echo; }
-            echo "When it was opened (upstream at ${up:0:7}):"
-            echo
-            echo '```'
-            git log --oneline --no-merges HEAD.."${up}" | head -n 60
-            echo '```'
-            echo
-            echo "Merge with a merge commit, not a squash, so later syncs see these commits as merged. For an upstream release, tag the next fork build after the merge (upstream 1.1.6 becomes v1.1.601)."
-            echo
-            echo "GITHUB_TOKEN opened this pull request, so no CI runs on it; the Firmware build runs on main after the merge."
+            echo "Mark this ready for review when you want to look at it. That fills in this description with the commit list and upstream releases, requests a Copilot review, and starts the Firmware build and tests on the merge (unsigned; GitHub may ask you to approve the run)."
           } > "${body}"
-
-          url=$(gh pr create --base "${BASE}" --head "${HEAD_REF}" --title "Sync upstream clwill/amble-home" --body-file "${body}")
+          url=$(gh pr create --draft --base "${BASE}" --head clwill:main --title "Sync upstream clwill/amble-home" --body-file "${body}")
           echo "Opened ${url}"
-          gh pr edit "${url}" --add-reviewer @copilot \
-            || echo "::warning::Could not request a Copilot review with GITHUB_TOKEN; request it on the pull request by hand."
