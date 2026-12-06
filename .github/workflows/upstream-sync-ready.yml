@@ -64,6 +64,10 @@ jobs:
 
       - name: Request a Copilot review
         if: github.event.action == 'ready_for_review'
+        # gh pr edit --add-reviewer @copilot reports success with GITHUB_TOKEN but requests nothing, so use the API and show its answer.
         run: |
-          gh pr edit "${PR}" --add-reviewer @copilot \
-            || echo "::warning::Could not request a Copilot review with GITHUB_TOKEN; request it on the pull request by hand."
+          if out=$(gh api -X POST "repos/${GH_REPO}/pulls/${PR}/copilot-code-review" 2>&1); then
+            echo "Copilot review requested: ${out}"
+          else
+            echo "::warning::Copilot review not requested (${out}); request it on the pull request by hand."
+          fi
