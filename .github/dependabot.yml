@@ -1,0 +1,19 @@
+# Weekly update PRs for the workflows' actions and the importer's npm packages, grouped so each week is at most two PRs.
+# web/box has no dependencies and spikes/ is a record, not product code. ESPHOME_VERSION in firmware.yml is pinned by hand.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /web/importer
+    schedule:
+      interval: weekly
+    groups:
+      importer:
+        patterns: ["*"]
