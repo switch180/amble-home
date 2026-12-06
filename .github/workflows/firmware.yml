@@ -25,11 +25,12 @@ env:
   ESPHOME_VERSION: "2026.11.0"
 
 jobs:
-  build:
-    # A draft builds once it is marked ready.
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+  # Every push and pull request, drafts included: the fast checks. The firmware builds only start once these pass.
+  test:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v6
 
@@ -49,14 +50,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
-      - name: Cache the ESP-IDF toolchains ESPHome installs
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/esphome
-          key: esphome-idf-${{ env.ESPHOME_VERSION }}-${{ runner.os }}
       - name: Install ESPHome
         run: pip install "esphome==${ESPHOME_VERSION}"
-
       - name: Validate the three configs, and refuse the dangerous combination
         run: |
           esphome config amble-home.yaml > /dev/null
@@ -77,6 +72,7 @@ jobs:
       # Downgrade protection compares dotted-numeric versions only, so a branch build is 0.0.0 and tags carry no suffix.
       # Fork tags are the upstream version with a two-digit fork build appended to the patch: upstream 1.1.5 gives v1.1.501, v1.1.502.
       - name: Set the version (the tag's, or 0.0.0 for a branch build)
+        id: version
         run: |
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             VERSION="${GITHUB_REF_NAME#v}"
@@ -84,12 +80,82 @@ jobs:
           else
             VERSION="0.0.0"
           fi
-          echo "AMBLE_VERSION=${VERSION}" >> "${GITHUB_ENV}"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
           echo "version ${VERSION}"
-      - name: Compile the ESP32-S3 release firmware
-        run: esphome -s amble_version "${AMBLE_VERSION}" compile amble-home.yaml
-      - name: Compile the ESP32-C6 release firmware
-        run: esphome -s amble_version "${AMBLE_VERSION}" compile amble-home-c6.yaml
+
+  # The two release images compile side by side. A draft pull request builds once it is marked ready.
+  build:
+    needs: test
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      matrix:
+        include:
+          - chip: s3
+            config: amble-home.yaml
+            image: amble-home-esp32s3
+          - chip: c6
+            config: amble-home-c6.yaml
+            image: amble-home-esp32c6
+    env:
+      AMBLE_VERSION: ${{ needs.test.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Assemble the box's pages the firmware embeds
+        run: |
+          cd web/importer && npm ci
+          cd ../box && node build.mjs
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Cache the ESP-IDF toolchains ESPHome installs
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/esphome
+          key: esphome-idf-${{ env.ESPHOME_VERSION }}-${{ runner.os }}-${{ matrix.chip }}
+      - name: Install ESPHome
+        run: pip install "esphome==${ESPHOME_VERSION}"
+      - name: Compile the ${{ matrix.chip }} release firmware
+        run: esphome -s amble_version "${AMBLE_VERSION}" compile "${{ matrix.config }}"
+      - name: Collect the unsigned images
+        run: |
+          mkdir -p out
+          cp ".esphome/build/amble-home-${{ matrix.chip }}/build/firmware.factory.bin" "out/${{ matrix.image }}.factory.bin"
+          cp ".esphome/build/amble-home-${{ matrix.chip }}/build/firmware.ota.bin" "out/${{ matrix.image }}.ota.bin"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-${{ matrix.chip }}
+          path: out/
+          if-no-files-found: error
+
+  # Signs and publishes. The private key exists only in the signing step, in a job that has run no code from the repository
+  # before it: the compile ran in the build jobs. A pull request is never signed.
+  package:
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      AMBLE_VERSION: ${{ needs.test.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: unsigned-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Install esptool (espsecure) at ESPHome's pinned version
+        run: pip install "esphome==${ESPHOME_VERSION}"
 
       # The box installs only images signed by a key in signing/; the private key exists only in this step.
       - name: Sign the OTA images
@@ -100,8 +166,7 @@ jobs:
           if [ -z "${FIRMWARE_SIGNING_KEY}" ]; then echo "FIRMWARE_SIGNING_KEY is not set: refusing to build unsigned images"; exit 1; fi
           key="${RUNNER_TEMP}/signing.pem"
           (umask 077; printf '%s\n' "${FIRMWARE_SIGNING_KEY}" > "${key}")
-          for chip in s3 c6; do
-            img=".esphome/build/amble-home-${chip}/build/firmware.ota.bin"
+          for img in dist/amble-home-esp32s3.ota.bin dist/amble-home-esp32c6.ota.bin; do
             espsecure sign-data --version 2 --keyfile "${key}" --output "${img}.signed" "${img}"
             mv "${img}.signed" "${img}"
             espsecure verify-signature --version 2 --keyfile signing/primary.pub.pem "${img}" \
@@ -109,13 +174,11 @@ jobs:
           done
           rm -f "${key}"
 
-      - name: Collect images and render the manifest
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Render the manifest
         run: |
-          mkdir -p dist
-          cp .esphome/build/amble-home-s3/build/firmware.factory.bin dist/amble-home-esp32s3.factory.bin
-          cp .esphome/build/amble-home-s3/build/firmware.ota.bin dist/amble-home-esp32s3.ota.bin
-          cp .esphome/build/amble-home-c6/build/firmware.factory.bin dist/amble-home-esp32c6.factory.bin
-          cp .esphome/build/amble-home-c6/build/firmware.ota.bin dist/amble-home-esp32c6.ota.bin
           MD5_S3=$(md5sum dist/amble-home-esp32s3.ota.bin | cut -c1-32)
           MD5_C6=$(md5sum dist/amble-home-esp32c6.ota.bin | cut -c1-32)
           sed -e "s/__VERSION__/${AMBLE_VERSION}/g" -e "s/__MD5_S3__/${MD5_S3}/" -e "s/__MD5_C6__/${MD5_C6}/" web/flasher/manifest.template.json > dist/manifest.json
@@ -136,7 +199,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: package
     runs-on: ubuntu-latest
     permissions:
       contents: write
