@@ -4,6 +4,11 @@ Build history, newest first. Entries older than about 30 days move to `docs/chan
 
 ---
 
+## 1.1.503 (2026-12-06)
+
+- **A mistyped PIN is not kept** (upstream #21). The Edit page stored whatever was typed at the PIN prompt before the box checked it, so after a typo every later action sent the wrong PIN first and spent one of the five tries before the lockout. A PIN the box refuses is now dropped, and the next action prompts again; a PIN it accepts is kept for the session as before. `tools/door-check.mjs` checks both the account door and ID.
+- Merged upstream main through b7d6c93 (fixture matrix updates). The importer's dev-only test packages were updated (Dependabot).
+
 ## 1.1.502 (2026-12-03)
 
 - **The bench check reads the box's answer.** `tools/ota-signing-check.py` now counts an upload as refused when the box refuses it, and sends its unsigned image with a blank signature sector. Evidence, the S3 box on 1.1.501: unsigned and wrong-key images refused with a signature failure, the release image accepted.
