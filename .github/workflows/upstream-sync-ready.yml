@@ -1,0 +1,69 @@
+name: Upstream sync description
+
+# When the upstream sync pull request is marked ready, writes its description (upstream commits and releases not yet in
+# the base) and requests a Copilot review; each later upstream push rewrites the description so it matches what would
+# be merged. pull_request_target is needed because the head is in clwill's repository and the edit needs a write token.
+# It is safe only while this job runs no code from the pull request: it fetches commits and reads git log, nothing else.
+# Do not add a checkout of the head, a build or a script from the pull request here.
+
+on:
+  pull_request_target:
+    types: [ready_for_review, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  describe:
+    if: >-
+      github.repository == 'switch180/amble-home'
+      && github.event.pull_request.head.repo.full_name == 'clwill/amble-home'
+      && github.event.pull_request.head.ref == 'main'
+      && !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      UPSTREAM: https://github.com/clwill/amble-home.git
+      FORK: ${{ github.server_url }}/${{ github.repository }}.git
+      PR: ${{ github.event.pull_request.number }}
+      BASE_REF: ${{ github.event.pull_request.base.ref }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Write the description
+        run: |
+          set -euo pipefail
+          # Objects only: no checkout, so no file from either side is ever run.
+          git init -q sync && cd sync
+          git fetch -q --no-tags "${FORK}" "${BASE_SHA}"
+          git fetch -q --no-tags "${UPSTREAM}" "${HEAD_SHA}"
+          # Upstream tags kept in their own namespace so they never collide with the fork's v1.1.5NN tags.
+          git fetch -q --no-tags "${UPSTREAM}" '+refs/tags/*:refs/upstream-tags/*'
+
+          count=$(git rev-list --count --no-merges "${BASE_SHA}..${HEAD_SHA}")
+          tags=$(git for-each-ref --format='%(refname:lstrip=2)' --merged "${HEAD_SHA}" --no-merged "${BASE_SHA}" refs/upstream-tags | paste -sd, - | sed 's/,/, /g')
+          body="${RUNNER_TEMP}/body.md"
+          {
+            echo "Upstream clwill/amble-home main is at ${HEAD_SHA:0:7}, with ${count} commits that \`${BASE_REF}\` does not have. This description is rewritten on every upstream push while the pull request is open and ready."
+            echo
+            if [ -n "${tags}" ]; then
+              echo "Upstream releases in this range: ${tags}. After the merge, tag the next fork build (upstream 1.1.6 becomes v1.1.601)."
+              echo
+            fi
+            echo '```'
+            git log --no-merges --format='%h %s (%an, %as)' "${BASE_SHA}..${HEAD_SHA}" | head -n 100
+            echo '```'
+            echo
+            echo "Merge with a merge commit, not a squash, so later syncs see these commits as merged. The Firmware check builds and tests the merge without signing; the signed build runs on main after the merge."
+          } > "${body}"
+          gh pr edit "${PR}" --body-file "${body}"
+          echo "Description written for ${HEAD_SHA:0:7} (${count} commits)."
+
+      - name: Request a Copilot review
+        if: github.event.action == 'ready_for_review'
+        run: |
+          gh pr edit "${PR}" --add-reviewer @copilot \
+            || echo "::warning::Could not request a Copilot review with GITHUB_TOKEN; request it on the pull request by hand."

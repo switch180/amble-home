@@ -1,0 +1,67 @@
+name: Upstream sync
+
+# Once a week, opens a draft pull request from clwill/amble-home main into the fork when upstream has commits the fork lacks.
+# The head is upstream's own branch, so the pull request follows upstream as it moves and nothing is pushed here
+# (GITHUB_TOKEN may not push commits that change workflow files). Marking it ready fills in the description and asks
+# Copilot to review (upstream-sync-ready.yml). It never merges.
+
+on:
+  schedule:
+    - cron: '0 14 * * 1'
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Fork branch the pull request targets (a scratch branch for test runs)
+        default: main
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'switch180/amble-home'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      UPSTREAM: https://github.com/clwill/amble-home.git
+      BASE: ${{ inputs.base || 'main' }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.base || 'main' }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Open a draft sync pull request if upstream is ahead
+        run: |
+          set -euo pipefail
+          git fetch --no-tags "${UPSTREAM}" main
+          up=$(git rev-parse FETCH_HEAD)
+          if git merge-base --is-ancestor "${up}" HEAD; then
+            echo "${BASE} already contains upstream main (${up:0:7}); nothing to do."
+            exit 0
+          fi
+
+          open=$(gh pr list --base "${BASE}" --state open --json number,headRepositoryOwner,headRefName \
+            --jq '[.[] | select(.headRepositoryOwner.login == "clwill" and .headRefName == "main")][0].number // empty')
+          if [ -n "${open}" ]; then
+            echo "Pull request #${open} already tracks upstream main; its Commits and Files tabs show ${up:0:7} on their own."
+            exit 0
+          fi
+
+          count=$(git rev-list --count --no-merges HEAD.."${up}")
+          body="${RUNNER_TEMP}/body.md"
+          {
+            echo "Upstream clwill/amble-home main has ${count} commits that \`${BASE}\` does not. The head is upstream main itself, so the Commits and Files tabs always show what would be merged."
+            echo
+            echo "Mark this ready for review when you want to look at it. That fills in this description with the commit list and upstream releases, requests a Copilot review, and starts the Firmware build and tests on the merge (unsigned; GitHub may ask you to approve the run)."
+          } > "${body}"
+          url=$(gh pr create --draft --base "${BASE}" --head clwill:main --title "Sync upstream clwill/amble-home" --body-file "${body}")
+          echo "Opened ${url}"
