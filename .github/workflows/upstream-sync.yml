@@ -63,5 +63,6 @@ jobs:
             echo
             echo "Mark this ready for review when you want to look at it. That fills in this description with the commit list and upstream releases, requests a Copilot review, and starts the Firmware build and tests on the merge (unsigned; GitHub may ask you to approve the run)."
           } > "${body}"
-          url=$(gh pr create --draft --base "${BASE}" --head clwill:main --title "Sync upstream clwill/amble-home" --body-file "${body}")
+          # The head is in clwill's repository, so maintainer edits cannot be granted from here.
+          url=$(gh pr create --draft --no-maintainer-edit --base "${BASE}" --head clwill:main --title "Sync upstream clwill/amble-home" --body-file "${body}")
           echo "Opened ${url}"
